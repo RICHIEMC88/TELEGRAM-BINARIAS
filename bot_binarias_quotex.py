@@ -1422,6 +1422,10 @@ async def run_bot(cfg: Config) -> None:
             "(sesion SEPARADA del bot de Deriv)."
         )
 
+    # Precargar dialogos para poblar el cache de entidades en StringSession nueva
+    # (necesario para resolver IDs numericos de bots/usuarios como BIN4_SIGAI).
+    await tg_client.get_dialogs()
+
     targets: list[Any] = []
     chat_label_map: dict[int, str] = {}
     for raw_target in cfg.listen_chats:

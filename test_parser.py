@@ -296,7 +296,7 @@ class TestSignalParser(unittest.TestCase):
         res = parse_signal_detailed(
             msg,
             fuente="BIN4_SIGAI",
-            chat_id=808416742,
+            chat_id=8084146742,
             default_stake=2.0,
             stake_max=5.0,
             require_expiry=True,

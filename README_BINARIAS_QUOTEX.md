@@ -61,7 +61,7 @@ python -m unittest test_parser.py -v
 | `BIN1_BOS` | BINARY OPTIONS SIGNAL | `-1001396201652` | 2 pasos (`WAIT CONFIRM` → `Go`) |
 | `BIN2_BRUNO` | Bruno Trader - Señales Gratis | `-1002030196886` | Hora programada (`UTC-03`) |
 | `BIN3_TOPBIN` | Top Binary Signals | `-1001442002876` | 2 pasos (`WAIT FOR MY GO` → `GO`) + OCR de imagen |
-| `BIN4_SIGAI` | Signal AI Americas *(bot)* | `808416742` | Inmediata *(dar `/start` al bot)* |
+| `BIN4_SIGAI` | Signal AI Americas *(bot)* | `8084146742` | Inmediata *(dar `/start` al bot)* |
 | `BIN5_MAGICO` | SEÑALES TRADER MAGICO *(SCAM badge en TG)* | `-1001803023509` | Hora programada (`UTC-3` default, expiración inferida 5m) |
 | `BIN6_DREAM` | Dream Señales - GRUPO LIBRE | `-1001723712580` | Hora programada (`UTC -3`) |
 
@@ -110,8 +110,8 @@ Este repo incluye un `Dockerfile` con **Python 3.12**, `git` (para `pyquotex`), 
    - `TG_API_ID`
    - `TG_API_HASH`
    - `TG_BIN_SESSION` *(sesión NUEVA, distinta a la de Damaris)*
-   - `BIN_LISTEN_CHATS=-1001396201652,-1002030196886,-1001442002876,808416742,-1001803023509,-1001723712580`
-   - `BIN_CHAT_LABELS=-1001396201652=BIN1_BOS,-1002030196886=BIN2_BRUNO,-1001442002876=BIN3_TOPBIN,808416742=BIN4_SIGAI,-1001803023509=BIN5_MAGICO,-1001723712580=BIN6_DREAM`
+   - `BIN_LISTEN_CHATS=-1001396201652,-1002030196886,-1001442002876,8084146742,-1001803023509,-1001723712580`
+   - `BIN_CHAT_LABELS=-1001396201652=BIN1_BOS,-1002030196886=BIN2_BRUNO,-1001442002876=BIN3_TOPBIN,8084146742=BIN4_SIGAI,-1001803023509=BIN5_MAGICO,-1001723712580=BIN6_DREAM`
    - `BIN_MODE=demo`
    - `DRY_RUN=1` *(Fase 1)*
    - `BIN_STAKE=2`, `BIN_STAKE_MAX=5`
