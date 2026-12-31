@@ -1,0 +1,16 @@
+.git
+.gitignore
+.env
+.env.*
+*.env.local
+session_string.txt
+*.session
+*.session-journal
+session.json
+datos/
+*.jsonl
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+README_BINARIAS_QUOTEX.md

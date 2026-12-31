@@ -101,10 +101,22 @@ python resumen_binarias.py
 
 Eventos registrados: `quotex_connected`, `quotex_connect_error`, `dry_open`, `wait_confirm`, `scheduled_wait`, `scheduled_skip`, `opened`, `result`, `buy_error`, `cooldown_skip`, `parse_skip`.
 
-## Despliegue en Railway (cuando esté validado)
+## Despliegue en Railway (servicio separado)
 
-- Crea un **servicio separado** del bot de Deriv.
-- Configura las variables de `.env.binarias.example` con su propia `TG_BIN_SESSION`.
-- Build/install: `pip install -r requirements_binarias.txt` *(y paquete de sistema `tesseract-ocr` si quieres OCR activo para `BIN3_TOPBIN` en Railway)*.
-- Start command: `python bot_binarias_quotex.py`
-- Arranca con `DRY_RUN=1` antes de pasar a `DRY_RUN=0` (siempre `BIN_MODE=demo`).
+Este repo incluye un `Dockerfile` con **Python 3.12**, `git` (para `pyquotex`), `tesseract-ocr` (para el OCR de `BIN3_TOPBIN`) y `PYTHONUNBUFFERED=1` para ver logs en vivo. Railway lo detecta automáticamente.
+
+1. En Railway, crea un **servicio nuevo** separado del bot de Damaris/Deriv → *Deploy from GitHub repo* → `RICHIEMC88/TELEGRAM-BINARIAS` (rama `main`).
+2. En **Variables**, agrega (sin subir secretos al repo):
+   - `TG_API_ID`
+   - `TG_API_HASH`
+   - `TG_BIN_SESSION` *(sesión NUEVA, distinta a la de Damaris)*
+   - `BIN_LISTEN_CHATS=-1001396201652,-1002030196886,-1001442002876,808416742,-1001803023509,-1001723712580`
+   - `BIN_CHAT_LABELS=-1001396201652=BIN1_BOS,-1002030196886=BIN2_BRUNO,-1001442002876=BIN3_TOPBIN,808416742=BIN4_SIGAI,-1001803023509=BIN5_MAGICO,-1001723712580=BIN6_DREAM`
+   - `BIN_MODE=demo`
+   - `DRY_RUN=1` *(Fase 1)*
+   - `BIN_STAKE=2`, `BIN_STAKE_MAX=5`
+   - `BIN_ENABLE_OCR=1`
+   - `BIN_SCHEDULED_WAIT=1`, `BIN_DEFAULT_UTC_OFFSET_HOURS=-3`
+   - Opcional: `BIN_REPORT_CHAT_ID`
+3. *(Opcional)* Para que `datos/binarias_quotex.jsonl` no se borre al redesplegar, monta un **Volume** en `/app/datos`.
+4. Cuando Fase 1 (`DRY_RUN=1`) parsee bien 20–50 señales en los **Deploy Logs**, agrega `QUOTEX_EMAIL` y `QUOTEX_PASSWORD` (cuenta **DEMO**) y cambia `DRY_RUN=0` (manteniendo `BIN_MODE=demo`).
