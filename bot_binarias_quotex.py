@@ -1025,6 +1025,19 @@ class QuotexDemo:
         self._buy_lock = asyncio.Lock()
 
     async def connect(self) -> tuple[bool, Any]:
+        # Workaround bug en pyquotex (login.py usa home.reason_phrase sobre curl_cffi.Response)
+        try:
+            from curl_cffi import requests as _cffi_requests
+            if not hasattr(_cffi_requests.Response, "reason_phrase"):
+                _cffi_requests.Response.reason_phrase = property(  # type: ignore[attr-defined]
+                    lambda self: (
+                        getattr(self, "reason", None)
+                        or f"HTTP {getattr(self, 'status_code', '?')}"
+                    )
+                )
+        except Exception:
+            pass
+
         try:
             from pyquotex.stable_api import Quotex
         except ImportError as exc:
@@ -1056,7 +1069,19 @@ class QuotexDemo:
                 "genera session.json primero corriendo en consola local."
             )
 
-        res = await maybe_await(self.client.connect())
+        try:
+            res = await maybe_await(self.client.connect())
+        except Exception as exc:
+            self.connected = False
+            reason = f"{type(exc).__name__}: {exc}"
+            log_event(
+                self.cfg.log_path,
+                "quotex_connect_error",
+                host=self.cfg.quotex_host,
+                reason=reason,
+            )
+            return False, reason
+
         if isinstance(res, tuple):
             ok, reason = bool(res[0]), res[1] if len(res) > 1 else ""
         else:
