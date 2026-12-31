@@ -63,7 +63,7 @@ def summarize(log_path: Path) -> dict[str, dict[str, Any]]:
 
             etype = ev.get("event")
             fuente = ev.get("fuente") or "SIN_FUENTE"
-            if etype in ("quotex_connected", "quotex_connect_error"):
+            if etype in ("quotex_connected", "quotex_connect_error", "po_connected", "po_connect_error"):
                 continue
 
             b = buckets[fuente]

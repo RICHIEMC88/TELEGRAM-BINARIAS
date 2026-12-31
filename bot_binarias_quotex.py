@@ -121,6 +121,8 @@ class Config:
     scheduled_late_tolerance_sec: int
     scheduled_lead_sec: float
     default_utc_offset_hours: float
+    broker: str = "quotex"
+    po_ssid: str = ""
 
 
 def parse_chat_labels(raw: str) -> dict[str, str]:
@@ -173,6 +175,13 @@ def load_config(require_telegram: bool = True, require_quotex: bool = False) -> 
     chat_labels = parse_chat_labels(os.getenv("BIN_CHAT_LABELS", ""))
     report_chat_id = os.getenv("BIN_REPORT_CHAT_ID", "").strip()
 
+    broker = os.getenv("BIN_BROKER", "quotex").strip().lower() or "quotex"
+    if broker not in ("quotex", "pocketoption"):
+        raise SystemExit(
+            f"BIN_BROKER='{broker}' invalido. Usa 'quotex' o 'pocketoption'."
+        )
+    po_ssid = os.getenv("PO_SSID", "").strip()
+
     quotex_email = os.getenv("QUOTEX_EMAIL", "").strip()
     quotex_password = os.getenv("QUOTEX_PASSWORD", "").strip()
     quotex_host = os.getenv("QUOTEX_HOST", "qxbroker.com").strip() or "qxbroker.com"
@@ -194,7 +203,7 @@ def load_config(require_telegram: bool = True, require_quotex: bool = False) -> 
                 "Revisa .env.binarias.example."
             )
 
-    if require_quotex and not dry_run:
+    if require_quotex and not dry_run and broker == "quotex":
         missing_qx = []
         if not quotex_email:
             missing_qx.append("QUOTEX_EMAIL")
@@ -202,7 +211,7 @@ def load_config(require_telegram: bool = True, require_quotex: bool = False) -> 
             missing_qx.append("QUOTEX_PASSWORD")
         if missing_qx:
             raise SystemExit(
-                f"DRY_RUN=0 requiere credenciales Quotex DEMO: {', '.join(missing_qx)}."
+                f"DRY_RUN=0 con BIN_BROKER=quotex requiere credenciales DEMO: {', '.join(missing_qx)}."
             )
 
     return Config(
@@ -234,6 +243,8 @@ def load_config(require_telegram: bool = True, require_quotex: bool = False) -> 
         scheduled_late_tolerance_sec=max(0, _env_int("BIN_SCHEDULED_LATE_TOLERANCE_SEC", 15)),
         scheduled_lead_sec=max(0.0, _env_float("BIN_SCHEDULED_LEAD_SEC", 0.0)),
         default_utc_offset_hours=_env_float("BIN_DEFAULT_UTC_OFFSET_HOURS", -3.0),
+        broker=broker,
+        po_ssid=po_ssid,
     )
 
 
@@ -1261,6 +1272,188 @@ class QuotexDemo:
 
 
 # ------------------------------------------------------------------------------
+# Adaptador Pocket Option DEMO (BinaryOptionsToolsV2)
+# ------------------------------------------------------------------------------
+
+class PocketOptionDemo:
+    """Wrapper seguro para operar UNICAMENTE en cuenta DEMO de Pocket Option."""
+
+    def __init__(self, cfg: Config) -> None:
+        if cfg.mode != "demo":
+            raise RuntimeError("PocketOptionDemo solo puede ejecutarse con BIN_MODE=demo.")
+        self.cfg = cfg
+        self.client: Any = None
+        self.connected: bool = False
+        self.balance: Optional[float] = None
+        self.guest_demo: bool = False
+        self._buy_lock = asyncio.Lock()
+
+    async def connect(self) -> tuple[bool, Any]:
+        try:
+            from BinaryOptionsToolsV2.pocketoption import PocketOptionAsync
+        except ImportError as exc:
+            raise SystemExit(
+                "No se pudo importar BinaryOptionsToolsV2. Instala dependencias con:\n"
+                "  pip install -r requirements_binarias.txt"
+            ) from exc
+
+        try:
+            if self.cfg.po_ssid:
+                self.guest_demo = False
+                self.client = PocketOptionAsync(self.cfg.po_ssid)
+            else:
+                self.guest_demo = True
+                print("[INFO] Sin PO_SSID: conectando en cuenta DEMO invitada (try_demo)...")
+                self.client = await PocketOptionAsync.try_demo()
+
+            if hasattr(self.client, "wait_for_assets"):
+                await maybe_await(self.client.wait_for_assets(timeout=60.0))
+
+            # Candado duro: is_demo() es sincrono en BinaryOptionsToolsV2
+            if hasattr(self.client, "is_demo") and not bool(self.client.is_demo()):
+                await self.close()
+                reason = "BLOQUEO: PO_SSID corresponde a cuenta REAL, no DEMO."
+                log_event(
+                    self.cfg.log_path,
+                    "po_connect_error",
+                    mode="demo",
+                    reason=reason,
+                )
+                return False, reason
+
+            if hasattr(self.client, "balance"):
+                try:
+                    bal = await maybe_await(self.client.balance())
+                    self.balance = float(bal) if bal is not None else None
+                except Exception as exc:
+                    print(f"[AVISO] No se pudo leer balance PO demo: {exc}")
+        except Exception as exc:
+            self.connected = False
+            reason = f"{type(exc).__name__}: {exc}"
+            log_event(
+                self.cfg.log_path,
+                "po_connect_error",
+                mode="demo",
+                guest_demo=self.guest_demo,
+                reason=reason,
+            )
+            return False, reason
+
+        self.connected = True
+        log_event(
+            self.cfg.log_path,
+            "po_connected",
+            mode="demo",
+            guest_demo=self.guest_demo,
+            balance=self.balance,
+        )
+        return True, "ok"
+
+    async def buy(self, sig: ParsedSignal) -> dict[str, Any]:
+        if not self.connected or self.client is None:
+            return {"ok": False, "error": "not_connected", "raw": None}
+        if self.cfg.mode != "demo":
+            return {"ok": False, "error": "live_blocked", "raw": None}
+        if hasattr(self.client, "is_demo") and not bool(self.client.is_demo()):
+            return {"ok": False, "error": "real_account_blocked", "raw": None}
+        if sig.stake > self.cfg.stake_max:
+            return {"ok": False, "error": "stake_exceeds_max", "raw": None}
+
+        async with self._buy_lock:
+            payout_est: Optional[float] = None
+            if hasattr(self.client, "payout"):
+                try:
+                    raw_p = await maybe_await(self.client.payout(sig.broker_asset, timeout=5))
+                    if raw_p is not None:
+                        payout_est = float(raw_p)
+                except Exception:
+                    payout_est = None
+
+            try:
+                if sig.direction == "call":
+                    res = await maybe_await(
+                        self.client.buy(sig.broker_asset, sig.stake, sig.expiry_sec, check_win=False)
+                    )
+                else:
+                    res = await maybe_await(
+                        self.client.sell(sig.broker_asset, sig.stake, sig.expiry_sec, check_win=False)
+                    )
+            except Exception as exc:
+                return {"ok": False, "error": str(exc), "raw": None, "payout_est": payout_est}
+
+        order_id: Optional[str] = None
+        info: Any = res
+        if isinstance(res, tuple) and len(res) >= 2:
+            order_id = str(res[0]) if res[0] is not None else None
+            info = res[1]
+        else:
+            order_id = _extract_order_id(res)
+
+        if not order_id:
+            return {
+                "ok": False,
+                "error": "broker_rejected",
+                "order_id": None,
+                "raw": str(info),
+                "payout_est": payout_est,
+            }
+
+        return {
+            "ok": True,
+            "order_id": order_id,
+            "raw": str(info),
+            "payout_est": payout_est,
+        }
+
+    async def check_result(self, order_id: str, duration_sec: int) -> dict[str, Any]:
+        if not self.connected or self.client is None:
+            return {"outcome": "sin_resultado", "profit": None, "raw": "not_connected"}
+        try:
+            settled = await maybe_await(
+                self.client.check_win(order_id, timeout_seconds=duration_sec + 30)
+            )
+        except Exception as exc:
+            return {"outcome": "sin_resultado", "profit": None, "raw": str(exc)}
+
+        raw_result: Any = None
+        profit: Optional[float] = None
+        if isinstance(settled, dict):
+            raw_result = settled.get("result")
+            if settled.get("profit") is not None:
+                profit = float(settled["profit"])
+        else:
+            raw_result = getattr(settled, "result", None)
+            raw_profit = getattr(settled, "profit", None)
+            if raw_profit is not None:
+                try:
+                    profit = float(raw_profit)
+                except (TypeError, ValueError):
+                    profit = None
+            if raw_result is None:
+                if getattr(settled, "is_win", False):
+                    raw_result = "win"
+                elif getattr(settled, "is_loss", False):
+                    raw_result = "loss"
+                elif getattr(settled, "is_draw", False):
+                    raw_result = "draw"
+
+        outcome = _normalize_outcome(raw_result, profit)
+        return {
+            "outcome": outcome,
+            "profit": profit,
+            "raw": str(settled),
+        }
+
+    async def close(self) -> None:
+        if self.client is not None and hasattr(self.client, "shutdown"):
+            try:
+                await maybe_await(self.client.shutdown())
+            except Exception:
+                pass
+        self.connected = False
+
+
+# ------------------------------------------------------------------------------
 # Deduplicacion y cooldown
 # ------------------------------------------------------------------------------
 
@@ -1418,21 +1611,32 @@ async def run_bot(cfg: Config) -> None:
         ) from exc
 
     guard = SignalGuard(cooldown_sec=cfg.cooldown_sec, confirm_ttl_sec=cfg.confirm_ttl_sec)
-    broker: Optional[QuotexDemo] = None
+    broker: Any = None
     background_tasks: set[asyncio.Task[Any]] = set()
 
     if not cfg.dry_run:
-        broker = QuotexDemo(cfg)
-        ok, reason = await broker.connect()
-        if not ok:
-            raise SystemExit(f"Quotex no conecto: {reason}")
-        print(
-            f"[OK] Quotex DEMO conectado ({cfg.quotex_host}) | "
-            f"balance={broker.balance} | stake={cfg.stake} (max {cfg.stake_max})"
-        )
+        if cfg.broker == "pocketoption":
+            broker = PocketOptionDemo(cfg)
+            ok, reason = await broker.connect()
+            if not ok:
+                raise SystemExit(f"Pocket Option no conecto: {reason}")
+            acct_kind = "guest try_demo" if broker.guest_demo else "PO_SSID demo"
+            print(
+                f"[OK] Pocket Option DEMO conectado ({acct_kind}) | "
+                f"balance={broker.balance} | stake={cfg.stake} (max {cfg.stake_max})"
+            )
+        else:
+            broker = QuotexDemo(cfg)
+            ok, reason = await broker.connect()
+            if not ok:
+                raise SystemExit(f"Quotex no conecto: {reason}")
+            print(
+                f"[OK] Quotex DEMO conectado ({cfg.quotex_host}) | "
+                f"balance={broker.balance} | stake={cfg.stake} (max {cfg.stake_max})"
+            )
     else:
         print(
-            f"[DRY_RUN=1] Escucha en seco activada | NO se conecta ni opera en Quotex | "
+            f"[DRY_RUN=1] Escucha en seco activada | broker={cfg.broker} | NO opera | "
             f"stake={cfg.stake} (max {cfg.stake_max})"
         )
 

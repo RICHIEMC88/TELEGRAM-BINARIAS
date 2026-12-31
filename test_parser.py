@@ -8,6 +8,7 @@ import unittest
 
 from bot_binarias_quotex import (
     Config,
+    PocketOptionDemo,
     QuotexDemo,
     SignalGuard,
     is_confirm_trigger,
@@ -510,6 +511,97 @@ class TestSignalParser(unittest.TestCase):
             # Primer buy debe terminar antes de que arranque el segundo
             self.assertTrue(events_order[0].startswith("start:"))
             self.assertTrue(events_order[1].startswith("end:"))
+
+        asyncio.run(run())
+
+    def test_pocketoption_demo_adapter(self):
+        class FakeTrade:
+            def __init__(self, result, profit):
+                self.result = result
+                self.profit = profit
+                self.is_win = result == "win"
+                self.is_loss = result == "loss"
+                self.is_draw = result == "draw"
+
+        class FakePOClient:
+            def __init__(self, demo=True):
+                self._demo = demo
+                self.calls = []
+
+            def is_demo(self):
+                return self._demo
+
+            async def payout(self, asset, timeout=5):
+                return 88
+
+            async def buy(self, asset, amount, time, check_win=False):
+                self.calls.append(("buy", asset, amount, time))
+                return ("po-call-1", {"id": "po-call-1"})
+
+            async def sell(self, asset, amount, time, check_win=False):
+                self.calls.append(("sell", asset, amount, time))
+                return ("po-put-1", {"id": "po-put-1"})
+
+            async def check_win(self, trade_id, timeout_seconds=None):
+                return FakeTrade("win", 1.76)
+
+        cfg = Config(
+            tg_api_id=0,
+            tg_api_hash="",
+            tg_bin_session="",
+            listen_chats=[],
+            chat_labels={},
+            report_chat_id="",
+            quotex_email="",
+            quotex_password="",
+            quotex_host="qxbroker.com",
+            quotex_lang="es",
+            mode="demo",
+            dry_run=False,
+            stake=2.0,
+            stake_max=5.0,
+            require_expiry=True,
+            default_expiry_sec=0,
+            force_otc=False,
+            cooldown_sec=15,
+            log_path=Path("datos/tmp.jsonl"),
+            log_skips=True,
+            result_buffer_sec=5,
+            confirm_ttl_sec=180,
+            enable_ocr=False,
+            scheduled_wait=True,
+            scheduled_max_wait_sec=900,
+            scheduled_late_tolerance_sec=15,
+            scheduled_lead_sec=0.0,
+            default_utc_offset_hours=-3.0,
+            broker="pocketoption",
+            po_ssid="",
+        )
+
+        async def run():
+            po = PocketOptionDemo(cfg)
+            po.client = FakePOClient(demo=True)
+            po.connected = True
+
+            sig_call = parse_signal_detailed("EURCAD CALL 5 minutes", force_otc=False).signal
+            sig_put = parse_signal_detailed("USDJPY PUT 3 minutes", force_otc=False).signal
+            r_call = await po.buy(sig_call)
+            r_put = await po.buy(sig_put)
+            self.assertTrue(r_call["ok"] and r_call["order_id"] == "po-call-1")
+            self.assertEqual(r_call["payout_est"], 88.0)
+            self.assertTrue(r_put["ok"] and r_put["order_id"] == "po-put-1")
+            self.assertEqual(po.client.calls[0], ("buy", "EURCAD", 2.0, 300))
+            self.assertEqual(po.client.calls[1], ("sell", "USDJPY", 2.0, 180))
+
+            res = await po.check_result("po-call-1", 300)
+            self.assertEqual(res["outcome"], "win")
+            self.assertEqual(res["profit"], 1.76)
+
+            # Bloqueo duro si la sesion no es DEMO
+            po.client = FakePOClient(demo=False)
+            r_blocked = await po.buy(sig_call)
+            self.assertFalse(r_blocked["ok"])
+            self.assertEqual(r_blocked["error"], "real_account_blocked")
 
         asyncio.run(run())
 
