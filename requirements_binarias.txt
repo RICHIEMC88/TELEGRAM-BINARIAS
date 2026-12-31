@@ -1,0 +1,6 @@
+telethon
+websockets
+git+https://github.com/cleitonleonel/pyquotex.git
+# Opcionales para OCR de imagenes (ej. Top Binary Signals). Requiere binario del sistema 'tesseract-ocr'.
+pillow
+pytesseract

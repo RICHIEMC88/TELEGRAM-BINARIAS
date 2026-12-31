@@ -1,0 +1,20 @@
+# Secretos y variables locales
+.env
+.env.binarias
+*.env.local
+session_string.txt
+*.session
+*.session-journal
+session.json
+
+# Logs y datos locales
+datos/
+*.jsonl
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
